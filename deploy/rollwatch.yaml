@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rollwatch
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: rollwatch, namespace: rollwatch}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: rollwatch}
+rules:
+  - {apiGroups: [apps], resources: [deployments], verbs: [get, list, watch, update]}
+  - {apiGroups: [apps], resources: [replicasets], verbs: [list]}
+  - {apiGroups: [""], resources: [pods], verbs: [list]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+  - {apiGroups: [""], resources: [events], verbs: [list, create]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: rollwatch}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: rollwatch}
+subjects:
+  - {kind: ServiceAccount, name: rollwatch, namespace: rollwatch}
+---
+# Reports and the leader lease stay in this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: rollwatch, namespace: rollwatch}
+rules:
+  - {apiGroups: [""], resources: [configmaps], verbs: [create, update]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], resourceNames: [rollwatch], verbs: [get, update]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rollwatch, namespace: rollwatch}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rollwatch}
+subjects:
+  - {kind: ServiceAccount, name: rollwatch, namespace: rollwatch}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: rollwatch, namespace: rollwatch}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: rollwatch}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: rollwatch, namespace: rollwatch}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: rollwatch}}
+  template:
+    metadata:
+      labels: {app: rollwatch}
+      annotations: {prometheus.io/scrape: "true"}
+    spec:
+      serviceAccountName: rollwatch
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: rollwatch}}
+      containers:
+        - name: rollwatch
+          image: rollwatch:dev
+          args: [-prometheus=http://prometheus.monitoring:9090]
+          env:
+            - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}}
+          livenessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 20}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}

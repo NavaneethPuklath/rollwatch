@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: shop}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cart
+  namespace: shop
+  annotations:
+    rollwatch/watch: "true"
+    rollwatch/max-error-rate: "0.05"
+    rollwatch/max-p95: 300ms
+    rollwatch/min-requests: "50"
+    rollwatch/observe: 30s
+spec:
+  replicas: 4
+  minReadySeconds: 10
+  strategy: {rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector: {matchLabels: {app: cart}}
+  template:
+    metadata:
+      labels: {app: cart}
+      annotations: {prometheus.io/scrape: "true"}
+    spec:
+      containers:
+        - name: app
+          image: rollwatch-demo:dev
+          env:
+            - {name: DEPENDENCY, value: "http://stock.shop:8080/"}
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: cart, namespace: shop}
+spec:
+  selector: {app: cart}
+  ports: [{port: 8080}]
+---
+# The service that cart depends on. Stopping it breaks every version of cart at once.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stock, namespace: shop}
+spec:
+  selector: {matchLabels: {app: stock}}
+  template:
+    metadata: {labels: {app: stock}}
+    spec:
+      containers:
+        - name: app
+          image: rollwatch-demo:dev
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: stock, namespace: shop}
+spec:
+  selector: {app: stock}
+  ports: [{port: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: load, namespace: shop}
+spec:
+  selector: {matchLabels: {app: load}}
+  template:
+    metadata:
+      labels: {app: load}
+      annotations: {prometheus.io/scrape: "true"}
+    spec:
+      containers:
+        - name: load
+          image: rollwatch-demo:dev
+          args: ["-load=http://cart.shop:8080/", "-rps=40"]
+          ports: [{containerPort: 8080}]
