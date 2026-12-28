@@ -21,20 +21,20 @@ After a rollback it saves an incident report in a ConfigMap: the reason, traffic
 
 ## Test results
 
-Every push creates 3-node Kubernetes 1.35 and 1.37 clusters in GitHub Actions and runs [`test/e2e.sh`](test/e2e.sh) on them. A demo service gets about 40 requests per second while versions are released. Results from 28 December 2026, one run on each Kubernetes version:
+Every push creates 3-node Kubernetes 1.35 and 1.37 clusters in GitHub Actions and runs [`test/e2e.sh`](test/e2e.sh) on them. A demo service gets about 40 requests per second while versions are released. Lowest and highest values from 28 December 2026, over two runs on each Kubernetes version:
 
 | Release | Outcome | Time to decide | Failed requests |
 |---|---|---|---|
-| 30% of requests fail, probes pass | Rolled back | 11 s, 11 s | 3.4%, 2.4% |
-| 600 ms slower, probes pass | Rolled back | 11 s, 13 s | 0.5%, 0.2% |
-| Crashes at startup | Rolled back | 11 s, 5 s | 0 |
-| Image does not exist | Rolled back | 16 s, 16 s | 0 |
-| 30% of requests fail, and the leading Rollwatch pod is killed | Rolled back by the new leader | 17 s, 16 s | 4.6%, 5.2% |
-| Healthy | Promoted | 75 s, 76 s | not measured |
+| 30% of requests fail, probes pass | Rolled back | 11 s | 2.4% to 4.2% |
+| 600 ms slower, probes pass | Rolled back | 11 to 13 s | 0.2% to 0.5% |
+| Crashes at startup | Rolled back | 4 to 11 s | 0 |
+| Image does not exist | Rolled back | 16 s | 0 |
+| 30% of requests fail, and the leading Rollwatch pod is killed | Rolled back by the new leader | 16 to 21 s | 3.9% to 5.2% |
+| Healthy | Promoted | 75 to 76 s | not measured |
 | Healthy, but a service it depends on is down | Paused, then promoted after recovery | | |
 | Healthy, but Prometheus is down | Held, then promoted once metrics returned | | |
 
-The failed share covers the time from the release until just after the rollback. The demo service is small and its faults are obvious, so expect slower decisions with less traffic or subtler problems. The first version of the outage test failed: leftover errors in the metrics window got a healthy release blamed. Rollwatch now waits for the window to clear before it judges again.
+The failed share covers the time from the release until just after the rollback. The demo service is small and its faults are obvious, so expect slower decisions with less traffic or subtler problems. An early run of the outage test failed: leftover errors in the metrics window got a healthy release blamed. Rollwatch now waits for the window to clear before it judges again.
 
 ## Try it
 
